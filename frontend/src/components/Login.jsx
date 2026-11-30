@@ -7,6 +7,7 @@ import { logger } from '../utils/logger';
 export default function Login() {
   const { t } = useTranslation();
   const [loading, setLoading] = useState(true);
+  const [rememberFor30Days, setRememberFor30Days] = useState(true);
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -29,7 +30,7 @@ export default function Login() {
   };
 
   const handleLogin = () => {
-    authAPI.login();
+    authAPI.login(rememberFor30Days);
   };
 
   if (loading) {
@@ -47,6 +48,10 @@ export default function Login() {
       <div style={styles.card}>
         <h1 style={styles.title}>📧 Mailler</h1>
         <p style={styles.subtitle}>{t('login.subtitle')}</p>
+        <label style={styles.remember}>
+          <input type="checkbox" checked={rememberFor30Days} onChange={(event) => setRememberFor30Days(event.target.checked)} />
+          Remember me for 30 days
+        </label>
         <button style={styles.button} onClick={handleLogin}>
           {t('login.action')}
         </button>
@@ -91,5 +96,14 @@ const styles = {
     borderRadius: '8px',
     cursor: 'pointer',
     transition: 'background-color 0.2s, border-color 0.2s'
+  },
+  remember: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: '0.5rem',
+    marginBottom: '1rem',
+    color: 'var(--text-muted)',
+    fontSize: '0.95rem'
   }
 };

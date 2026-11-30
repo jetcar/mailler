@@ -14,17 +14,19 @@ public sealed class AuthController(CurrentUserAccessor currentUserAccessor, AppU
 {
     [AllowAnonymous]
     [HttpGet("login")]
-    public IActionResult Login()
+    public IActionResult Login([FromQuery] bool rememberFor30Days = false)
     {
         if (!runtimeOptions.OidcConfigured)
         {
             return StatusCode(StatusCodes.Status503ServiceUnavailable, new { error = "OIDC is not configured" });
         }
 
-        return Challenge(new AuthenticationProperties
+        var properties = new AuthenticationProperties
         {
             RedirectUri = appUrlBuilder.BuildFrontendUrl("/inbox")
-        }, OpenIdConnectDefaults.AuthenticationScheme);
+        };
+        properties.Items["remember_for_30_days"] = rememberFor30Days ? "true" : "false";
+        return Challenge(properties, OpenIdConnectDefaults.AuthenticationScheme);
     }
 
     [HttpGet("logout")]

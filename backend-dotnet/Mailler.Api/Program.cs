@@ -68,6 +68,8 @@ var authenticationBuilder = builder.Services.AddAuthentication(options =>
 
 authenticationBuilder.AddCookie(options =>
 {
+    options.ExpireTimeSpan = TimeSpan.FromDays(30);
+    options.SlidingExpiration = true;
     options.Cookie.HttpOnly = true;
     options.Cookie.SameSite = SameSiteMode.Lax;
     options.Cookie.SecurePolicy = runtimeOptions.TrustProxy || runtimeOptions.IsProduction
@@ -138,6 +140,23 @@ if (runtimeOptions.OidcConfigured)
 
         options.Events = new OpenIdConnectEvents
         {
+            OnTicketReceived = context =>
+            {
+                if (context.Properties.Items.TryGetValue("remember_for_30_days", out var remember)
+                    && string.Equals(remember, "true", StringComparison.OrdinalIgnoreCase))
+                {
+                    context.Properties.IsPersistent = true;
+                    context.Properties.ExpiresUtc = DateTimeOffset.UtcNow.AddDays(30);
+                }
+                else
+                {
+                    context.Properties.IsPersistent = false;
+                    context.Properties.ExpiresUtc = null;
+                }
+
+                context.Properties.Items.Remove("remember_for_30_days");
+                return Task.CompletedTask;
+            },
             OnRedirectToIdentityProvider = context =>
             {
                 if (!string.IsNullOrWhiteSpace(runtimeOptions.OidcPublicIssuer)
