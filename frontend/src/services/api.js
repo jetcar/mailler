@@ -83,8 +83,9 @@ api.interceptors.response.use(
 
 export const authAPI = {
   getMe: () => api.get('auth/me'),
-  login: () => {
-    window.location.assign(buildAppPath('/auth/login'));
+  login: (rememberFor30Days = false) => {
+    const query = rememberFor30Days ? '?rememberFor30Days=true' : '';
+    window.location.assign(buildAppPath(`/auth/login${query}`));
   },
   logout: () => api.get('auth/logout')
 };
