@@ -1,4 +1,4 @@
-FROM node:22-alpine AS frontend-builder
+FROM node:24-alpine AS frontend-builder
 
 WORKDIR /frontend
 
@@ -8,7 +8,7 @@ RUN npm ci
 COPY frontend/ ./
 RUN npm run build
 
-FROM node:22-alpine AS backend-runtime
+FROM node:24-alpine AS backend-runtime
 
 RUN apk upgrade --no-cache
 
