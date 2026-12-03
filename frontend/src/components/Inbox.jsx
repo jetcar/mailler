@@ -459,9 +459,9 @@ export default function Inbox() {
             <div style={styles.folderHeader}>{t('inbox.folders')}</div>
             <ul style={styles.folderList}>
               {folders.map((folder) => {
-                const folderCount = folder === 'All'
-                  ? filteredMessages.length
-                  : filteredMessages.filter((message) => message.folder === folder).length;
+                const folderCount = filteredMessages.filter((message) =>
+                  !message.is_read && (folder === 'All' || message.folder === folder)
+                ).length;
 
                 return (
                   <li
