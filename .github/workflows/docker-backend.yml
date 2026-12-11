@@ -30,5 +30,8 @@ jobs:
           context: .
           file: backend/Dockerfile
           push: true
-          tags: jetcar/mailler-backend:latest
+          tags: |
+            jetcar/mailler-backend:latest
+            jetcar/mailler-backend:${{ github.sha }}
+            jetcar/mailler-backend:${{ github.run_number }}
           target: backend-runtime
