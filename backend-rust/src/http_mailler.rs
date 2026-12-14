@@ -398,47 +398,71 @@ impl MaillerState {
     }
 
     fn ticket(&self, headers: &HeaderMap) -> Option<CookieTicket> {
-        let value = cookie_value(headers, ".AspNetCore.Cookies")?;
         let keys = self.keys.current();
-        let ticket = keys.authenticate_with_purposes(&value, &PURPOSES, Utc::now())?;
-        ticket
-            .identities
-            .first()
-            .filter(|i| !i.authentication_type.is_empty())?;
-        Some(ticket)
+        let now = Utc::now();
+        for cookie_name in [MAILER_SESSION_COOKIE, ".AspNetCore.Cookies"] {
+            for value in cookie_values(headers, cookie_name) {
+                if let Some(ticket) = keys.authenticate_with_purposes(&value, &PURPOSES, now)
+                    && ticket
+                        .identities
+                        .first()
+                        .is_some_and(|i| !i.authentication_type.is_empty())
+                {
+                    return Some(ticket);
+                }
+            }
+        }
+        None
     }
 }
 
-fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
-    let raw = |name: &str| {
+const MAILER_SESSION_COOKIE: &str = ".Passi.Mail.Session";
+
+fn cookie_values(headers: &HeaderMap, name: &str) -> Vec<String> {
+    let all_raw = |target: &str| -> Vec<String> {
         headers
             .get_all(header::COOKIE)
             .iter()
             .filter_map(|value| value.to_str().ok())
             .flat_map(|value| value.split(';'))
             .filter_map(|value| value.trim().split_once('='))
-            .rfind(|(key, _)| key.eq_ignore_ascii_case(name))
+            .filter(|(key, _)| key.eq_ignore_ascii_case(target))
             .map(|(_, value)| value.trim_matches('"').to_owned())
+            .collect()
     };
-    let value = raw(name)?;
-    if name == ".AspNetCore.Cookies"
-        && let Some(count) = value
-            .strip_prefix("chunks-")
-            .and_then(|value| value.parse::<usize>().ok())
-        && count > 0
-        && count <= 100
-    {
-        let mut joined = String::new();
-        for index in 1..=count {
-            let chunk = raw(&format!("{name}C{index}"))?;
-            if chunk.is_empty() {
-                return None;
+    let mut results = Vec::new();
+    for value in all_raw(name) {
+        if (name == MAILER_SESSION_COOKIE || name == ".AspNetCore.Cookies")
+            && let Some(count) = value
+                .strip_prefix("chunks-")
+                .and_then(|value| value.parse::<usize>().ok())
+            && count > 0
+            && count <= 100
+        {
+            let mut joined = String::new();
+            let mut valid = true;
+            for index in 1..=count {
+                match all_raw(&format!("{name}C{index}")).into_iter().next() {
+                    Some(chunk) if !chunk.is_empty() => joined.push_str(&chunk),
+                    _ => {
+                        valid = false;
+                        break;
+                    }
+                }
             }
-            joined.push_str(&chunk);
+            if valid {
+                results.push(joined);
+            }
+        } else {
+            results.push(value);
         }
-        return Some(joined);
     }
-    Some(value)
+    results
+}
+
+#[cfg(test)]
+fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
+    cookie_values(headers, name).into_iter().next()
 }
 
 #[cfg(test)]
@@ -591,14 +615,18 @@ async fn dispatch(
                 .split(';')
                 .next()
                 .and_then(|pair| pair.split_once('='))
-                .is_some_and(|(name, _)| name.eq_ignore_ascii_case(".AspNetCore.Cookies"))
+                .is_some_and(|(name, _)| {
+                    name.eq_ignore_ascii_case(MAILER_SESSION_COOKIE)
+                        || name.eq_ignore_ascii_case(".AspNetCore.Cookies")
+                })
         });
     if let Some(renewal) = renewal.filter(|_| !authentication_cookie_written) {
         response = match state.keys.current().protect_renewal(renewal, Utc::now()) {
-            Ok(cookie) => apply_mailer_renewal(response, cookie, secure, &cookie_path),
+            Ok(cookie) => apply_mailer_renewal(response, cookie, secure, "/"),
             Err(_) => empty(StatusCode::INTERNAL_SERVER_ERROR),
         };
     }
+    let _ = cookie_path;
     response
 }
 
@@ -618,7 +646,7 @@ fn apply_mailer_renewal(
     if secure {
         attributes.push_str("; secure");
     }
-    let name = ".AspNetCore.Cookies";
+    let name = MAILER_SESSION_COOKIE;
     let template_len = name.len() + attributes.len();
     let mut cookies = Vec::new();
     if template_len + 1 + renewal.value.len() < 4050 {
@@ -990,11 +1018,13 @@ async fn mailer_oidc_callback(
     let correlation_state = query_value(query, "state");
     let keys = state.keys.current();
     let Some(identity) = oidc.finish(headers, query, &keys).await else {
+        eprintln!("mailler-rust: oidc.finish failed during callback");
         return mailer_oidc_failure(oidc, headers, request_scheme, correlation_state.as_deref());
     };
     let user_id = match provision_mailer_user(&state.database, &identity.claims).await {
         Ok(value) => value,
         Err(()) => {
+            eprintln!("mailler-rust: provision_mailer_user failed during callback");
             return mailer_oidc_failure(oidc, headers, request_scheme, Some(&identity.state));
         }
     };
@@ -1050,14 +1080,15 @@ async fn mailer_oidc_callback(
         }
         Err(_) => return mailer_oidc_failure(oidc, headers, request_scheme, Some(&identity.state)),
     };
-    let mut attributes = format!("; path={cookie_path}; samesite=lax; httponly");
+    let mut attributes = "; path=/; samesite=lax; httponly".to_owned();
+    let _ = cookie_path;
     if identity.remember {
         attributes.push_str(&format!("; expires={}", rfc(identity.expires_at)));
     }
     if identity.secure {
         attributes.push_str("; secure");
     }
-    let name = ".AspNetCore.Cookies";
+    let name = MAILER_SESSION_COOKIE;
     let max_value = 4050usize.saturating_sub(name.len() + attributes.len() + 4);
     if cookie.len() + name.len() + 1 + attributes.len() < 4050 {
         append_cookie(&mut response, format!("{name}={cookie}{attributes}"));
@@ -1285,6 +1316,7 @@ async fn mail_routes(state: Arc<MaillerState>, request: Request) -> Response {
                 .as_ref()
                 .map(|oidc| oidc.cookie_path())
                 .unwrap_or("/");
+            append_cookie(&mut out, expired_cookie(MAILER_SESSION_COOKIE, secure, "/"));
             append_cookie(
                 &mut out,
                 expired_cookie(".AspNetCore.Cookies", secure, cookie_path),
