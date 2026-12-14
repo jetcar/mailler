@@ -378,15 +378,21 @@ mod tests {
     use tower::ServiceExt;
 
     fn web_root() -> std::path::PathBuf {
-        let root = std::env::temp_dir().join(format!("mailler-static-test-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(root.join(".well-known"));
-        let _ = std::fs::write(
-            root.join("index.html"),
-            b"<!doctype html><html><body>Mailler</body></html>",
-        );
-        let _ = std::fs::write(root.join("favicon.ico"), b"\x00\x00\x01\x00");
-        let _ = std::fs::write(root.join(".well-known/PRIVACY_POLICY.md"), b"# Privacy\n");
-        root.canonicalize().unwrap()
+        static ROOT: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+        ROOT.get_or_init(|| {
+            let root =
+                std::env::temp_dir().join(format!("mailler-static-test-{}", std::process::id()));
+            std::fs::create_dir_all(root.join(".well-known")).unwrap();
+            std::fs::write(
+                root.join("index.html"),
+                b"<!doctype html><html><body>Mailler</body></html>",
+            )
+            .unwrap();
+            std::fs::write(root.join("favicon.ico"), b"\x00\x00\x01\x00").unwrap();
+            std::fs::write(root.join(".well-known/PRIVACY_POLICY.md"), b"# Privacy\n").unwrap();
+            root.canonicalize().unwrap()
+        })
+        .clone()
     }
 
     fn index_bytes() -> Vec<u8> {
