@@ -75,6 +75,7 @@ pub(crate) struct MailerOidc {
     frontend_url: Url,
     app_base_path: String,
     scopes: Vec<String>,
+    resource: Option<String>,
     trust_proxy: bool,
     production: bool,
     allow_loopback_http: bool,
@@ -187,6 +188,24 @@ impl MailerOidc {
             .timeout(Duration::from_secs(10))
             .build()
             .map_err(|_| "Cannot create Mailer OIDC transport")?;
+        let resource = match std::env::var("OIDC_RESOURCE")
+            .ok()
+            .map(|v| v.trim().to_owned())
+            .filter(|v| !v.is_empty())
+        {
+            Some(value) => {
+                let parsed = Url::parse(&value).map_err(|_| "Invalid Mailer OIDC resource")?;
+                if !valid_origin(&parsed)
+                    || (parsed.scheme() != "https" && !allow_loopback_http)
+                    || value.len() > 256
+                    || value.chars().any(char::is_control)
+                {
+                    return Err("Invalid Mailer OIDC resource");
+                }
+                Some(value)
+            }
+            None => None,
+        };
         Ok(Some(Self {
             issuer,
             issuer_identifier,
@@ -197,6 +216,7 @@ impl MailerOidc {
             frontend_url,
             app_base_path,
             scopes,
+            resource,
             trust_proxy: std::env::var("TRUST_PROXY")
                 .is_ok_and(|value| value.eq_ignore_ascii_case("true")),
             production,
@@ -418,6 +438,11 @@ impl MailerOidc {
             ("code_challenge", challenge.as_str()),
             ("code_challenge_method", "S256"),
         ]);
+        if let Some(resource) = self.resource.as_deref() {
+            authorize
+                .query_pairs_mut()
+                .append_pair("resource", resource);
+        }
         if let Some(public) = self.public_issuer.as_deref() {
             let url = authorize.as_str().replacen(
                 self.issuer.as_str().trim_end_matches('/'),
@@ -479,17 +504,21 @@ impl MailerOidc {
             return None;
         }
         let metadata = self.metadata().await?;
+        let mut form = vec![
+            ("grant_type", "authorization_code"),
+            ("code", code.as_str()),
+            ("redirect_uri", flow.callback_uri.as_str()),
+            ("client_id", self.client_id.as_str()),
+            ("client_secret", self.client_secret.as_str()),
+            ("code_verifier", flow.verifier.as_str()),
+        ];
+        if let Some(resource) = self.resource.as_deref() {
+            form.push(("resource", resource));
+        }
         let response = self
             .client
             .post(metadata.token_endpoint.clone())
-            .form(&[
-                ("grant_type", "authorization_code"),
-                ("code", code.as_str()),
-                ("redirect_uri", flow.callback_uri.as_str()),
-                ("client_id", self.client_id.as_str()),
-                ("client_secret", self.client_secret.as_str()),
-                ("code_verifier", flow.verifier.as_str()),
-            ])
+            .form(&form)
             .send()
             .await
             .ok()?;
