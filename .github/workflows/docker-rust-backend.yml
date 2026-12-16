@@ -62,6 +62,9 @@ jobs:
         with:
           context: .
           file: backend-rust/Dockerfile
+          pull: true
+          build-args: |
+            OS_PATCH_RUN_ID=${{ github.run_id }}-${{ github.run_attempt }}
           push: true
           tags: |
             jetcar/mailler-rust:latest

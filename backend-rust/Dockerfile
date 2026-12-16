@@ -8,7 +8,9 @@ RUN npm ci
 COPY frontend/ ./
 RUN npm run build
 
-FROM rust:1.93-bookworm AS rust-builder
+FROM rust:1.93.0-alpine AS rust-builder
+
+RUN apk add --no-cache musl-dev
 
 WORKDIR /src/backend-rust
 
@@ -18,11 +20,13 @@ COPY backend-rust/examples ./examples
 
 RUN cargo build --release --bin mailler-rust
 
-FROM debian:bookworm-slim AS runtime
+FROM alpine:3.25 AS runtime
 
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates curl \
-    && rm -rf /var/lib/apt/lists/*
+ARG OS_PATCH_RUN_ID=local
+RUN echo "os-patch-run=${OS_PATCH_RUN_ID}" >/dev/null \
+    && apk upgrade --no-cache \
+    && apk add --no-cache ca-certificates curl \
+    && adduser -D -u 1000 appuser
 
 WORKDIR /app
 
@@ -31,6 +35,8 @@ COPY --from=frontend-builder /frontend/dist /app/public
 
 ENV PORT=3000 \
     PASSI_MAILLER_WWWROOT=/app/public
+
+USER appuser
 
 EXPOSE 3000 25 587 465
 
