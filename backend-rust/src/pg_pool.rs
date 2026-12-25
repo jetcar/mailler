@@ -1,15 +1,146 @@
 #![allow(dead_code)]
 //! Small bounded PostgreSQL connection pool preserving the existing client API.
 use std::{
+    collections::HashMap,
     sync::{Arc, Mutex},
     time::Duration,
 };
-use tokio::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
-use tokio_postgres::{Config, Row, ToStatement, types::ToSql};
+use tokio::sync::{OwnedSemaphorePermit, RwLock, RwLockReadGuard, RwLockWriteGuard, Semaphore};
+use tokio_postgres::{Client, Config, Error, NoTls, Row, Statement, ToStatement, types::ToSql};
 
 const RECONNECT_TIMEOUT: Duration = Duration::from_secs(5);
-use tokio::sync::{OwnedSemaphorePermit, Semaphore};
-use tokio_postgres::{Client, Error, NoTls};
+const MAX_CACHED_STATEMENTS: usize = 256;
+
+pub trait CacheableStatement: ToStatement {
+    fn sql_text(&self) -> Option<&str>;
+}
+
+impl CacheableStatement for str {
+    fn sql_text(&self) -> Option<&str> {
+        Some(self)
+    }
+}
+
+impl CacheableStatement for String {
+    fn sql_text(&self) -> Option<&str> {
+        Some(self.as_str())
+    }
+}
+
+impl CacheableStatement for Statement {
+    fn sql_text(&self) -> Option<&str> {
+        None
+    }
+}
+
+type StatementCache = Mutex<HashMap<String, Statement>>;
+
+async fn prepare_cached(
+    client: &Client,
+    cache: &StatementCache,
+    sql: &str,
+) -> Result<Statement, Error> {
+    if let Some(stmt) = cache.lock().expect("statement cache").get(sql).cloned() {
+        return Ok(stmt);
+    }
+    let stmt = client.prepare(sql).await?;
+    let mut map = cache.lock().expect("statement cache");
+    if map.len() >= MAX_CACHED_STATEMENTS {
+        map.clear();
+    }
+    map.insert(sql.to_owned(), stmt.clone());
+    Ok(stmt)
+}
+
+fn evict_if_plan_stale(cache: &StatementCache, sql: &str, err: &Error) {
+    if err.code() == Some(&tokio_postgres::error::SqlState::FEATURE_NOT_SUPPORTED) {
+        cache.lock().expect("statement cache").remove(sql);
+    }
+}
+
+async fn cached_query<T>(
+    client: &Client,
+    cache: &StatementCache,
+    statement: &T,
+    params: &[&(dyn ToSql + Sync)],
+) -> Result<Vec<Row>, Error>
+where
+    T: ?Sized + CacheableStatement,
+{
+    if let Some(sql) = statement.sql_text() {
+        let stmt = prepare_cached(client, cache, sql).await?;
+        let res = client.query(&stmt, params).await;
+        if let Err(ref err) = res {
+            evict_if_plan_stale(cache, sql, err);
+        }
+        res
+    } else {
+        client.query(statement, params).await
+    }
+}
+
+async fn cached_query_opt<T>(
+    client: &Client,
+    cache: &StatementCache,
+    statement: &T,
+    params: &[&(dyn ToSql + Sync)],
+) -> Result<Option<Row>, Error>
+where
+    T: ?Sized + CacheableStatement,
+{
+    if let Some(sql) = statement.sql_text() {
+        let stmt = prepare_cached(client, cache, sql).await?;
+        let res = client.query_opt(&stmt, params).await;
+        if let Err(ref err) = res {
+            evict_if_plan_stale(cache, sql, err);
+        }
+        res
+    } else {
+        client.query_opt(statement, params).await
+    }
+}
+
+async fn cached_query_one<T>(
+    client: &Client,
+    cache: &StatementCache,
+    statement: &T,
+    params: &[&(dyn ToSql + Sync)],
+) -> Result<Row, Error>
+where
+    T: ?Sized + CacheableStatement,
+{
+    if let Some(sql) = statement.sql_text() {
+        let stmt = prepare_cached(client, cache, sql).await?;
+        let res = client.query_one(&stmt, params).await;
+        if let Err(ref err) = res {
+            evict_if_plan_stale(cache, sql, err);
+        }
+        res
+    } else {
+        client.query_one(statement, params).await
+    }
+}
+
+async fn cached_execute<T>(
+    client: &Client,
+    cache: &StatementCache,
+    statement: &T,
+    params: &[&(dyn ToSql + Sync)],
+) -> Result<u64, Error>
+where
+    T: ?Sized + CacheableStatement,
+{
+    if let Some(sql) = statement.sql_text() {
+        let stmt = prepare_cached(client, cache, sql).await?;
+        let res = client.execute(&stmt, params).await;
+        if let Err(ref err) = res {
+            evict_if_plan_stale(cache, sql, err);
+        }
+        res
+    } else {
+        client.execute(statement, params).await
+    }
+}
 
 pub(crate) fn pool_size() -> usize {
     std::env::var("PASSI_DB_POOL_SIZE")
@@ -19,9 +150,23 @@ pub(crate) fn pool_size() -> usize {
         .unwrap_or(10)
 }
 
+pub(crate) struct PooledClient {
+    client: Client,
+    statements: StatementCache,
+}
+
+impl PooledClient {
+    fn new(client: Client) -> Self {
+        Self {
+            client,
+            statements: Mutex::new(HashMap::new()),
+        }
+    }
+}
+
 pub(crate) struct DbPool {
     config: Config,
-    clients: Arc<Mutex<Vec<Client>>>,
+    clients: Arc<Mutex<Vec<PooledClient>>>,
     permits: Arc<Semaphore>,
 }
 
@@ -36,7 +181,7 @@ impl DbPool {
             tokio::spawn(async move {
                 let _ = connection.await;
             });
-            clients.push(client);
+            clients.push(PooledClient::new(client));
         }
         Ok(Self {
             config,
@@ -53,7 +198,7 @@ impl DbPool {
             .acquire_owned()
             .await
             .expect("pool semaphore closed");
-        let client = self
+        let entry = self
             .clients
             .lock()
             .expect("pool lock")
@@ -62,43 +207,93 @@ impl DbPool {
         // Construct the guard before awaiting: cancellation must return both the
         // connection slot and semaphore permit, even while reconnecting.
         let mut guard = DbGuard {
-            client: Some(client),
+            entry: Some(entry),
             clients: Arc::clone(&self.clients),
             _permit: permit,
         };
         if guard.is_closed()
             && let Some(client) = reconnect(&self.config).await
         {
-            guard.client = Some(client);
+            guard.entry = Some(PooledClient::new(client));
         }
         guard
     }
 }
 
 pub(crate) struct DbGuard {
-    client: Option<Client>,
-    clients: Arc<Mutex<Vec<Client>>>,
+    entry: Option<PooledClient>,
+    clients: Arc<Mutex<Vec<PooledClient>>>,
     _permit: OwnedSemaphorePermit,
+}
+
+impl DbGuard {
+    pub(crate) async fn query<T>(
+        &self,
+        statement: &T,
+        params: &[&(dyn ToSql + Sync)],
+    ) -> Result<Vec<Row>, Error>
+    where
+        T: ?Sized + CacheableStatement,
+    {
+        let entry = self.entry.as_ref().expect("pooled client");
+        cached_query(&entry.client, &entry.statements, statement, params).await
+    }
+
+    pub(crate) async fn query_opt<T>(
+        &self,
+        statement: &T,
+        params: &[&(dyn ToSql + Sync)],
+    ) -> Result<Option<Row>, Error>
+    where
+        T: ?Sized + CacheableStatement,
+    {
+        let entry = self.entry.as_ref().expect("pooled client");
+        cached_query_opt(&entry.client, &entry.statements, statement, params).await
+    }
+
+    pub(crate) async fn query_one<T>(
+        &self,
+        statement: &T,
+        params: &[&(dyn ToSql + Sync)],
+    ) -> Result<Row, Error>
+    where
+        T: ?Sized + CacheableStatement,
+    {
+        let entry = self.entry.as_ref().expect("pooled client");
+        cached_query_one(&entry.client, &entry.statements, statement, params).await
+    }
+
+    pub(crate) async fn execute<T>(
+        &self,
+        statement: &T,
+        params: &[&(dyn ToSql + Sync)],
+    ) -> Result<u64, Error>
+    where
+        T: ?Sized + CacheableStatement,
+    {
+        let entry = self.entry.as_ref().expect("pooled client");
+        cached_execute(&entry.client, &entry.statements, statement, params).await
+    }
 }
 
 impl std::ops::Deref for DbGuard {
     type Target = Client;
 
     fn deref(&self) -> &Self::Target {
-        self.client.as_ref().expect("pooled client")
+        &self.entry.as_ref().expect("pooled client").client
     }
 }
 
 impl std::ops::DerefMut for DbGuard {
     fn deref_mut(&mut self) -> &mut Self::Target {
-        self.client.as_mut().expect("pooled client")
+        &mut self.entry.as_mut().expect("pooled client").client
     }
 }
 
 impl Drop for DbGuard {
     fn drop(&mut self) {
-        if let Some(client) = self.client.take() {
-            self.clients.lock().expect("pool lock").push(client);
+        if let Some(entry) = self.entry.take() {
+            self.clients.lock().expect("pool lock").push(entry);
         }
     }
 }
@@ -120,6 +315,7 @@ async fn reconnect(config: &Config) -> Option<Client> {
 /// needed to recover after disconnect. SQL is never automatically retried.
 pub struct ReconnectingClient {
     client: RwLock<Client>,
+    statements: StatementCache,
     config: Config,
 }
 
@@ -152,6 +348,7 @@ pub async fn connect_config(
     Ok((
         ReconnectingClient {
             client: RwLock::new(client),
+            statements: Mutex::new(HashMap::new()),
             config: config.clone(),
         },
         connection,
@@ -174,6 +371,7 @@ impl ReconnectingClient {
         if client.is_closed()
             && let Some(replacement) = reconnect(&self.config).await
         {
+            self.statements.lock().expect("statement cache").clear();
             *client = replacement;
         }
         // On failed/timed-out reconnect, the original closed client returns its
@@ -187,38 +385,45 @@ impl ReconnectingClient {
         params: &[&(dyn ToSql + Sync)],
     ) -> Result<Vec<Row>, Error>
     where
-        T: ?Sized + ToStatement,
+        T: ?Sized + CacheableStatement,
     {
-        self.read().await.query(statement, params).await
+        let client = self.read().await;
+        cached_query(&client, &self.statements, statement, params).await
     }
+
     pub async fn query_opt<T>(
         &self,
         statement: &T,
         params: &[&(dyn ToSql + Sync)],
     ) -> Result<Option<Row>, Error>
     where
-        T: ?Sized + ToStatement,
+        T: ?Sized + CacheableStatement,
     {
-        self.read().await.query_opt(statement, params).await
+        let client = self.read().await;
+        cached_query_opt(&client, &self.statements, statement, params).await
     }
+
     pub async fn query_one<T>(
         &self,
         statement: &T,
         params: &[&(dyn ToSql + Sync)],
     ) -> Result<Row, Error>
     where
-        T: ?Sized + ToStatement,
+        T: ?Sized + CacheableStatement,
     {
-        self.read().await.query_one(statement, params).await
+        let client = self.read().await;
+        cached_query_one(&client, &self.statements, statement, params).await
     }
+
     pub async fn execute<T>(
         &self,
         statement: &T,
         params: &[&(dyn ToSql + Sync)],
     ) -> Result<u64, Error>
     where
-        T: ?Sized + ToStatement,
+        T: ?Sized + CacheableStatement,
     {
-        self.read().await.execute(statement, params).await
+        let client = self.read().await;
+        cached_execute(&client, &self.statements, statement, params).await
     }
 }
