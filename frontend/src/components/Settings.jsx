@@ -144,7 +144,7 @@ export default function Settings() {
 }
 
 const styles = {
-  container: { height: '100vh', display: 'flex', flexDirection: 'column' },
+  container: { height: 'calc(100vh - 48px)', display: 'flex', flexDirection: 'column' },
   header: {
     backgroundColor: 'var(--accent)',
     color: 'var(--text-on-accent)',

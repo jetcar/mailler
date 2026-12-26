@@ -65,7 +65,7 @@ const styles = {
     display: 'flex',
     justifyContent: 'center',
     alignItems: 'center',
-    minHeight: '100vh',
+    minHeight: 'calc(100vh - 48px)',
     background: 'radial-gradient(circle at top, var(--bg-accent-soft), var(--bg-app) 45%)'
   },
   card: {
