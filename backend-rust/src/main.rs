@@ -19,6 +19,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         .ok_or("Mailer production or isolated contract configuration is required")?;
     let app = with_mailler(Router::new(), state);
     let app = http_static::with_mailer_environment(app)?;
+    let app = mailler_rust::telemetry_shipper::with_telemetry_layer(app, "mailler", false);
     let listener = tokio::net::TcpListener::bind(address).await?;
     eprintln!("mailler-rust listening on {address}");
     axum::serve(listener, app).await?;

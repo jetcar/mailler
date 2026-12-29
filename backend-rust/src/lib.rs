@@ -6,5 +6,6 @@ pub mod http_static;
 mod mailer_oidc;
 mod pg_pool;
 mod query;
+pub mod telemetry_shipper;
 
 pub use http_mailler::{MaillerState, with_mailler};
