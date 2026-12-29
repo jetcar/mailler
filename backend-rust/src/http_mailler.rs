@@ -135,9 +135,20 @@ fn default_production_config_from_env() -> Value {
     if !has_tls {
         ports.retain(|&p| p != 465);
     }
+    let local_domains: Vec<String> = std::env::var("SMTP_LOCAL_DOMAINS")
+        .ok()
+        .map(|raw| {
+            raw.split(',')
+                .map(|d| d.trim().to_ascii_lowercase())
+                .filter(|d| !d.is_empty())
+                .collect()
+        })
+        .filter(|domains: &Vec<String>| !domains.is_empty())
+        .unwrap_or_else(|| vec!["passi.cloud".into()]);
     let mut receive = json!({
         "ports": ports,
-        "hostname": "mailler"
+        "hostname": "mailler",
+        "localDomains": local_domains
     });
     if has_tls {
         receive["certificatePath"] = json!(cert_path.to_string_lossy());
@@ -1228,6 +1239,13 @@ fn message_projection(row: &Row, account_mode: u8) -> Value {
         result["account"] = json!({"email_address":row.get::<_,String>("account_email")});
         if account_mode == 2 {
             result["account"]["user_id"] = json!(row.get::<_, i32>("account_user"));
+            let raw_headers = row
+                .try_get::<_, Option<String>>("raw_headers_text")
+                .ok()
+                .flatten()
+                .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+                .unwrap_or_else(|| json!({}));
+            result["raw_headers"] = raw_headers;
         }
     }
     result
@@ -1476,7 +1494,7 @@ async fn messages(
         ));
     };
     let tx = database.transaction().await?;
-    let Some(row)=tx.query_opt("SELECT m.*,a.email_address account_email,a.user_id account_user FROM messages m JOIN email_accounts a ON a.id=m.account_id WHERE m.id=$1 AND a.user_id=$2",&[&id,&user]).await? else{return Ok(error(StatusCode::NOT_FOUND,"Message not found"))};
+    let Some(row)=tx.query_opt("SELECT m.*,m.raw_headers::text AS raw_headers_text,a.email_address account_email,a.user_id account_user FROM messages m JOIN email_accounts a ON a.id=m.account_id WHERE m.id=$1 AND a.user_id=$2",&[&id,&user]).await? else{return Ok(error(StatusCode::NOT_FOUND,"Message not found"))};
     if method == Method::DELETE {
         let changed = tx
             .execute("DELETE FROM messages WHERE id=$1", &[&id])
