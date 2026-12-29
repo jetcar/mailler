@@ -46,9 +46,17 @@ struct Pending {
     verifier: String,
     callback_uri: String,
     remember: bool,
+    #[serde(default)]
+    silent: bool,
     return_url: String,
     secure: bool,
     expires_at: i64,
+}
+
+pub(crate) enum OidcFinishResult {
+    Ok(AuthenticatedIdentity),
+    SilentFailed { state: String, reason: &'static str },
+    Failed { state: Option<String> },
 }
 
 pub(crate) struct AuthenticatedIdentity {
@@ -404,6 +412,11 @@ impl MailerOidc {
         else {
             return empty(StatusCode::INTERNAL_SERVER_ERROR);
         };
+        let prompt = match query_value(query, "prompt").as_deref().map(str::trim) {
+            Some("none") => Some("none"),
+            Some("login") => Some("login"),
+            _ => None,
+        };
         let return_url = format!(
             "{}{}/inbox",
             self.frontend_url.as_str().trim_end_matches('/'),
@@ -415,6 +428,7 @@ impl MailerOidc {
             verifier: verifier.clone(),
             callback_uri: callback_uri.clone(),
             remember,
+            silent: prompt == Some("none"),
             return_url,
             secure,
             expires_at: Utc::now().timestamp().saturating_add(PENDING_TTL_SECONDS),
@@ -438,6 +452,9 @@ impl MailerOidc {
             ("code_challenge", challenge.as_str()),
             ("code_challenge_method", "S256"),
         ]);
+        if let Some(prompt) = prompt {
+            authorize.query_pairs_mut().append_pair("prompt", prompt);
+        }
         if let Some(resource) = self.resource.as_deref() {
             authorize
                 .query_pairs_mut()
@@ -474,6 +491,45 @@ impl MailerOidc {
             return empty(StatusCode::INTERNAL_SERVER_ERROR);
         }
         response
+    }
+
+    pub(crate) async fn finish_result(
+        &self,
+        headers: &HeaderMap,
+        query: Option<&str>,
+        keys: &crate::admin_cookie::AdminCookieKeys,
+    ) -> OidcFinishResult {
+        let Some(state) = query_value(query, "state") else {
+            return OidcFinishResult::Failed { state: None };
+        };
+        if let Some(err) = query_value(query, "error") {
+            let silent = cookie_value(headers, &correlation_name(&state))
+                .filter(|v| v.len() <= MAX_STATE_COOKIE)
+                .and_then(|v| keys.unprotect_payload(&v, &STATE_PURPOSES))
+                .and_then(|p| serde_json::from_slice::<Pending>(&p).ok())
+                .is_some_and(|flow| flow.state == state && flow.silent);
+            if silent {
+                let reason = if err.eq_ignore_ascii_case("access_denied") {
+                    "denied"
+                } else {
+                    "none"
+                };
+                return OidcFinishResult::SilentFailed { state, reason };
+            }
+            return OidcFinishResult::Failed { state: Some(state) };
+        }
+        match self.finish(headers, query, keys).await {
+            Some(identity) => OidcFinishResult::Ok(identity),
+            None => OidcFinishResult::Failed { state: Some(state) },
+        }
+    }
+
+    pub(crate) fn sso_redirect_location(&self, reason: &str) -> String {
+        format!(
+            "{}{}/?sso={reason}",
+            self.frontend_url.as_str().trim_end_matches('/'),
+            self.app_base_path
+        )
     }
 
     pub(crate) async fn finish(

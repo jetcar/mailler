@@ -431,7 +431,7 @@ export default function Inbox() {
   };
 
   return (
-    <div style={styles.container}>
+    <div className="inbox-container" style={styles.container}>
       <header className="inbox-header" style={styles.header}>
         <h1>📧 Mailler</h1>
         <div className="inbox-header-actions" style={{ display: 'flex', gap: '1rem', alignItems: 'center' }}>

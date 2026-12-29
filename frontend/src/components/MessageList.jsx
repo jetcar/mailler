@@ -60,9 +60,9 @@ export default function MessageList() {
     };
 
     return (
-        <div style={styles.container}>
-            <div style={styles.header}>
-                <div style={styles.headerLeft}>
+        <div className="message-list" style={styles.container}>
+            <div className="message-list-header" style={styles.header}>
+                <div className="message-list-header-actions" style={styles.headerLeft}>
                     <label style={styles.selectAllLabel}>
                         <input
                             type="checkbox"
@@ -100,6 +100,7 @@ export default function MessageList() {
                 <ul style={styles.list}>
                     {paginatedMessages.map(msg => (
                         <li
+                            className="message-list-item"
                             key={msg.id}
                             style={{ ...styles.item, ...(msg.is_read ? {} : styles.unread) }}
                             onMouseEnter={(e) => e.currentTarget.style.backgroundColor = 'var(--bg-surface-soft)'}
@@ -113,7 +114,7 @@ export default function MessageList() {
                                 aria-label={t('messages.selectMessage', { subject: msg.subject })}
                                 style={styles.checkbox}
                             />
-                            <div style={styles.itemContent} onClick={() => openMessage(msg)}>
+                            <div className="message-list-item-content" style={styles.itemContent} onClick={() => openMessage(msg)}>
                                 <div style={styles.from}>{msg.from_address}</div>
                                 <div style={styles.subject}>{msg.subject}</div>
                                 <div style={styles.date}>{new Date(msg.received_date).toLocaleDateString(i18n.resolvedLanguage)}</div>

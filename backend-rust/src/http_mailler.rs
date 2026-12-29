@@ -1028,9 +1028,36 @@ async fn mailer_oidc_callback(
     let cookie_path = oidc.cookie_path();
     let correlation_state = query_value(query, "state");
     let keys = state.keys.current();
-    let Some(identity) = oidc.finish(headers, query, &keys).await else {
-        eprintln!("mailler-rust: oidc.finish failed during callback");
-        return mailer_oidc_failure(oidc, headers, request_scheme, correlation_state.as_deref());
+    let identity = match oidc.finish_result(headers, query, &keys).await {
+        crate::mailer_oidc::OidcFinishResult::Ok(identity) => identity,
+        crate::mailer_oidc::OidcFinishResult::SilentFailed { state, reason } => {
+            let secure = oidc.callback_uri_for_cookie(headers, request_scheme);
+            let mut resp = match header::HeaderValue::from_str(&oidc.sso_redirect_location(reason))
+            {
+                Ok(location) => {
+                    let mut value = StatusCode::FOUND.into_response();
+                    value.headers_mut().insert(header::LOCATION, location);
+                    value
+                }
+                Err(_) => empty(StatusCode::INTERNAL_SERVER_ERROR),
+            };
+            if let Some(name) = crate::mailer_oidc::MailerOidc::correlation_cookie_name(&state) {
+                append_cookie(
+                    &mut resp,
+                    expired_cookie(&name, secure, &oidc.correlation_cookie_path()),
+                );
+            }
+            return resp;
+        }
+        crate::mailer_oidc::OidcFinishResult::Failed { state } => {
+            eprintln!("mailler-rust: oidc.finish failed during callback");
+            return mailer_oidc_failure(
+                oidc,
+                headers,
+                request_scheme,
+                state.as_deref().or(correlation_state.as_deref()),
+            );
+        }
     };
     let user_id = match provision_mailer_user(&state.database, &identity.claims).await {
         Ok(value) => value,
@@ -1335,6 +1362,12 @@ async fn mail_routes(state: Arc<MaillerState>, request: Request) -> Response {
                 .map(|oidc| oidc.cookie_path())
                 .unwrap_or("/");
             append_cookie(&mut out, expired_cookie(MAILER_SESSION_COOKIE, secure, "/"));
+            for chunk in 1..=10 {
+                append_cookie(
+                    &mut out,
+                    expired_cookie(&format!("{MAILER_SESSION_COOKIE}C{chunk}"), secure, "/"),
+                );
+            }
             append_cookie(
                 &mut out,
                 expired_cookie(".AspNetCore.Cookies", secure, cookie_path),

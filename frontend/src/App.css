@@ -65,34 +65,47 @@ body {
 .passi-eco-bar {
   position: sticky;
   top: 0;
-  z-index: 950;
+  z-index: 1050;
+  width: 100%;
+  background: #181c22;
+  color: #f8f9fa;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.16);
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  line-height: 1.4;
+  box-sizing: border-box;
+}
+
+.passi-eco-inner {
+  width: 100%;
+  max-width: 1320px;
+  margin: 0 auto;
+  min-height: 52px;
+  padding: 0.4rem 1rem;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
-  min-height: 48px;
-  padding: 0.35rem 1.25rem;
-  background: #181c22;
-  color: #f8f9fa;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
   flex-wrap: wrap;
+  box-sizing: border-box;
 }
 
 .passi-eco-left {
   display: flex;
   align-items: center;
-  gap: 0.9rem;
+  gap: 1rem;
   flex-wrap: wrap;
 }
 
 .passi-eco-brand {
   display: inline-flex;
   align-items: center;
-  gap: 0.4rem;
+  gap: 0.45rem;
   color: #ffffff;
   text-decoration: none;
   font-weight: 700;
-  font-size: 1.05rem;
+  font-size: 1.15rem;
+  letter-spacing: -0.01em;
 }
 
 .passi-eco-nav {
@@ -105,11 +118,12 @@ body {
 .passi-eco-link {
   display: inline-flex;
   align-items: center;
-  padding: 0.28rem 0.62rem;
+  gap: 0.38rem;
+  padding: 0.32rem 0.65rem;
   border-radius: 6px;
-  color: rgba(255, 255, 255, 0.74);
+  color: rgba(255, 255, 255, 0.76);
   text-decoration: none;
-  font-size: 0.85rem;
+  font-size: 0.875rem;
   font-weight: 500;
   transition: background-color 0.15s ease, color 0.15s ease;
 }
@@ -121,7 +135,7 @@ body {
 
 .passi-eco-link.active {
   color: #ffffff;
-  background: rgba(255, 255, 255, 0.17);
+  background: rgba(255, 255, 255, 0.16);
   font-weight: 600;
 }
 
@@ -133,8 +147,12 @@ body {
 }
 
 .passi-eco-user {
-  font-size: 0.8rem;
-  color: rgba(255, 255, 255, 0.68);
+  font-size: 0.82rem;
+  color: rgba(255, 255, 255, 0.72);
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .passi-eco-select {
@@ -142,8 +160,9 @@ body {
   color: #ffffff;
   border: 1px solid rgba(255, 255, 255, 0.2);
   border-radius: 6px;
-  padding: 0.24rem 0.48rem;
+  padding: 0.26rem 0.5rem;
   font-size: 0.82rem;
+  min-height: 32px;
 }
 
 .passi-eco-select option {
@@ -152,7 +171,11 @@ body {
 }
 
 .passi-eco-auth {
-  padding: 0.26rem 0.65rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.38rem;
+  min-height: 32px;
+  padding: 0.26rem 0.68rem;
   border-radius: 6px;
   border: 1px solid rgba(255, 255, 255, 0.28);
   background: transparent;
@@ -166,12 +189,41 @@ body {
   background: rgba(255, 255, 255, 0.12);
 }
 
-@media (max-width: 640px) {
+.passi-eco-toggle {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+  padding: 0.25rem 0.5rem;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: transparent;
+  color: #ffffff;
+  cursor: pointer;
+}
+
+@media (max-width: 991.98px) {
   .passi-eco-user {
     display: none;
   }
-  .passi-eco-bar {
-    padding: 0.35rem 0.75rem;
+}
+
+@media (max-width: 767.98px) {
+  .passi-eco-toggle {
+    display: inline-flex;
+  }
+  .passi-eco-nav {
+    display: none;
+    width: 100%;
+    order: 3;
+    padding-top: 0.35rem;
+  }
+  .passi-eco-nav.open {
+    display: flex;
+  }
+  .passi-eco-left {
+    width: 100%;
+    justify-content: space-between;
   }
 }
 
@@ -268,6 +320,55 @@ button:disabled {
 }
 
 @media (max-width: 640px) {
+  /* Phone headers scroll with the page; their wrapped height is not fixed. */
+  .passi-eco-bar {
+    position: static;
+  }
+
+  .inbox-container,
+  .message-list {
+    height: auto !important;
+  }
+
+  .inbox-main,
+  .inbox-content {
+    overflow: visible !important;
+  }
+
+  .message-list-header {
+    position: static !important;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    padding: 0.75rem 1rem !important;
+  }
+
+  .message-list-header-actions {
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    min-width: 0;
+  }
+
+  .message-list-header-actions button {
+    margin-left: 0 !important;
+  }
+
+  .message-list-item {
+    padding: 1rem !important;
+  }
+
+  .message-list-item-content {
+    flex-direction: column;
+    align-items: flex-start !important;
+    gap: 0.35rem !important;
+    min-width: 0;
+  }
+
+  .message-list-item-content > div {
+    min-width: 0 !important;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+
   .inbox-header {
     align-items: flex-start !important;
     gap: 0.75rem;
@@ -277,6 +378,7 @@ button:disabled {
   .inbox-header h1 {
     flex-basis: 100%;
     margin: 0;
+    font-size: 1.25rem;
   }
 
   .inbox-header-actions {
