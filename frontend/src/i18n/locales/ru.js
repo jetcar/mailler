@@ -33,7 +33,8 @@ export default {
     previousPage: 'Предыдущая страница', nextPage: 'Следующая страница', selectAll: 'Выбрать все письма на этой странице', selectMessage: 'Выбрать письмо: {{subject}}',
     noSearchResults: 'По вашему запросу писем не найдено', noFolderMessages: 'В этой папке нет писем. Нажмите «Синхронизировать», чтобы загрузить их.',
     loading: 'Загрузка...', backToList: 'Назад к списку', delete: 'Удалить', deleteConfirm: 'Удалить это письмо?',
-    from: 'От:', to: 'Кому:', cc: 'Копия:', date: 'Дата:'
+    from: 'От:', to: 'Кому:', cc: 'Копия:', date: 'Дата:',
+    remoteContentBlocked: 'Внешние изображения и трекеры заблокированы ({{count}})', showRemoteContent: 'Показать изображения'
   },
   settings: {
     title: 'Настройки', backToInbox: 'Вернуться во входящие', accounts: 'Учётные записи почты', addAccount: 'Добавить учётную запись', addAccountButton: '+ Добавить',

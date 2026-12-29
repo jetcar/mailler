@@ -33,7 +33,8 @@ export default {
     previousPage: 'Eelmine leht', nextPage: 'Järgmine leht', selectAll: 'Vali kõik selle lehe kirjad', selectMessage: 'Vali kiri: {{subject}}',
     noSearchResults: 'Otsingule vastavaid kirju ei leitud', noFolderMessages: 'Selles kaustas pole kirju. Kirjade laadimiseks klõpsa „Sünkrooni”.',
     loading: 'Laadimine...', backToList: 'Tagasi loendisse', delete: 'Kustuta', deleteConfirm: 'Kas kustutada see kiri?',
-    from: 'Saatja:', to: 'Saaja:', cc: 'Koopia:', date: 'Kuupäev:'
+    from: 'Saatja:', to: 'Saaja:', cc: 'Koopia:', date: 'Kuupäev:',
+    remoteContentBlocked: 'Välised pildid ja jälgijad on blokeeritud ({{count}})', showRemoteContent: 'Kuva välised pildid'
   },
   settings: {
     title: 'Seaded', backToInbox: 'Tagasi postkasti', accounts: 'E-posti kontod', addAccount: 'Lisa konto', addAccountButton: '+ Lisa konto',

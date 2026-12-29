@@ -33,7 +33,8 @@ export default {
     previousPage: 'Página anterior', nextPage: 'Página siguiente', selectAll: 'Seleccionar todos los mensajes de esta página', selectMessage: 'Seleccionar mensaje: {{subject}}',
     noSearchResults: 'Ningún mensaje coincide con tu búsqueda', noFolderMessages: 'No hay mensajes en esta carpeta. Pulsa «Sincronizar» para obtener correos.',
     loading: 'Cargando...', backToList: 'Volver a la lista', delete: 'Eliminar', deleteConfirm: '¿Eliminar este mensaje?',
-    from: 'De:', to: 'Para:', cc: 'CC:', date: 'Fecha:'
+    from: 'De:', to: 'Para:', cc: 'CC:', date: 'Fecha:',
+    remoteContentBlocked: 'Imágenes externas y rastreadores bloqueados ({{count}})', showRemoteContent: 'Mostrar imágenes externas'
   },
   settings: {
     title: 'Configuración', backToInbox: 'Volver a la bandeja de entrada', accounts: 'Cuentas de correo', addAccount: 'Añadir cuenta', addAccountButton: '+ Añadir cuenta',

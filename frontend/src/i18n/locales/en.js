@@ -96,7 +96,9 @@ export default {
     from: 'From:',
     to: 'To:',
     cc: 'CC:',
-    date: 'Date:'
+    date: 'Date:',
+    remoteContentBlocked: 'Remote images and trackers blocked ({{count}})',
+    showRemoteContent: 'Show remote images'
   },
   settings: {
     title: 'Settings',
