@@ -20,8 +20,16 @@ export default function Login() {
 
   const checkAuth = async () => {
     try {
-      const response = await authAPI.getMe();
-      if (response.data.authenticated) {
+      let authenticated = false;
+      try {
+        const response = await authAPI.getMe();
+        authenticated = Boolean(response.data?.authenticated);
+      } catch (err) {
+        if (err?.response?.status !== 401) {
+          throw err;
+        }
+      }
+      if (authenticated) {
         try {
           sessionStorage.removeItem(SSO_TRIED_KEY);
         } catch {
